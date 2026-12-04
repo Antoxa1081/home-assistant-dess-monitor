@@ -25,13 +25,12 @@ from custom_components.dess_monitor.const import (
     DEFAULT_BATTERY_CHEMISTRY,
     DEFAULT_BATTERY_VIRTUAL_ENABLED,
     DEFAULT_DYNAMIC_SETTINGS_INTERVAL,
-    DOMAIN,
     DYNAMIC_SETTINGS_API_TIMEOUT,
     MAX_DYNAMIC_SETTINGS_INTERVAL,
     MIN_DYNAMIC_SETTINGS_INTERVAL,
 )
 from custom_components.dess_monitor.coordinators.coordinator import _clamp
-from custom_components.dess_monitor.hub import InverterDevice
+from custom_components.dess_monitor.hub import InverterDevice, build_device_info
 from custom_components.dess_monitor.sdk import DeviceIdentity
 from custom_components.dess_monitor.util import resolve_number_with_unit
 
@@ -97,18 +96,7 @@ class SelectBase(CoordinatorEntity, SelectEntity):
     # HA UI.
     @property
     def device_info(self) -> DeviceInfo:
-        """Information about this entity/device."""
-        return {
-            "identifiers": {(DOMAIN, self._inverter_device.inverter_id)},
-            # If desired, the name for the device could be different to the entity
-            "name": self._inverter_device.name,
-            "sw_version": self._inverter_device.firmware_version,
-            "model": self._inverter_device.device_data['pn'],
-            "serial_number": self._inverter_device.device_data['sn'],
-            "hw_version": str(self._inverter_device.device_data['devcode']),
-            "model_id": str(self._inverter_device.device_data['devaddr']),
-            "manufacturer": 'ESS'
-        }
+        return build_device_info(self._inverter_device)
 
     # This property is important to let HA know if this entity is online or not.
     # If an entity is offline (return False), the UI will refelect this.

@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip("pytest_homeassistant_custom_component.common")
 
-from custom_components.dess_monitor.hub import Hub, InverterDevice
+from custom_components.dess_monitor.hub import Hub, InverterDevice, build_device_info
 
 
 def _device(pn="PN1", alias="Inv 1"):
@@ -97,3 +97,26 @@ class TestInverterDevice:
         result = dev.resolve("battery_voltage", tick)
         assert result == 42.0
         mapping.resolve.assert_called_once_with("PN1", "battery_voltage", tick)
+
+
+class TestBuildDeviceInfo:
+    """HA 2026.12 rejects non-string device-registry fields (issues #110-#112)."""
+
+    async def test_int_fields_are_coerced_to_str(self, hass) -> None:
+        hub, _ = _make_hub(hass)
+        data = {"pn": 123, "sn": 456, "devcode": 2376, "devaddr": 1, "devalias": "x"}
+        device = InverterDevice("PN1", "Inv 1", data, hub)
+        info = build_device_info(device)
+        for key in ("model", "serial_number", "hw_version", "model_id", "sw_version"):
+            assert isinstance(info[key], str), key
+        assert info["model_id"] == "1"
+        assert info["hw_version"] == "2376"
+
+    async def test_missing_or_empty_fields_are_dropped(self, hass) -> None:
+        hub, _ = _make_hub(hass)
+        device = InverterDevice("PN1", "Inv 1", {"pn": "", "sn": None}, hub)
+        info = build_device_info(device)
+        for key in ("model", "serial_number", "hw_version", "model_id"):
+            assert key not in info
+        assert info["identifiers"] == {("dess_monitor", "PN1")}
+        assert info["manufacturer"] == "ESS"
