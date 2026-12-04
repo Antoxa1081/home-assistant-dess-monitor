@@ -20,8 +20,7 @@ from custom_components.dess_monitor.api.protocols.enums import (
     OutputSourcePriority,
     ParallelMode,
 )
-from custom_components.dess_monitor.const import DOMAIN
-from custom_components.dess_monitor.hub import InverterDevice
+from custom_components.dess_monitor.hub import InverterDevice, build_device_info
 
 
 class DirectSensorBase(CoordinatorEntity, SensorEntity):
@@ -37,18 +36,7 @@ class DirectSensorBase(CoordinatorEntity, SensorEntity):
 
     @property
     def device_info(self) -> DeviceInfo:
-        """Information about this entity/device."""
-        return {
-            "identifiers": {(DOMAIN, self._inverter_device.inverter_id)},
-            # If desired, the name for the device could be different to the entity
-            "name": self._inverter_device.name,
-            "sw_version": self._inverter_device.firmware_version,
-            "model": self._inverter_device.device_data['pn'],
-            "serial_number": self._inverter_device.device_data['sn'],
-            "hw_version": str(self._inverter_device.device_data['devcode']),
-            "model_id": str(self._inverter_device.device_data['devaddr']),
-            "manufacturer": 'ESS'
-        }
+        return build_device_info(self._inverter_device)
 
     @property
     def available(self) -> bool:

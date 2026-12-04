@@ -3,7 +3,9 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 
+from custom_components.dess_monitor.const import DOMAIN
 from custom_components.dess_monitor.coordinators.coordinator import MainCoordinator
 from custom_components.dess_monitor.coordinators.direct_coordinator import DirectCoordinator
 from custom_components.dess_monitor.mapping import MappingDiscovery
@@ -54,6 +56,41 @@ class Hub:
             self.items.append(
                 InverterDevice(f"{device['pn']}", f"{device['devalias']}", device, self)
             )
+
+
+def _as_str(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def build_device_info(inverter_device: InverterDevice) -> DeviceInfo:
+    """Device-registry payload shared by every entity platform.
+
+    HA 2026.12+ rejects non-string values for string fields (``model_id``,
+    ``hw_version``, ...), and the cloud returns ``devaddr``/``devcode`` (and
+    sometimes ``sn``/``pn``) as ints, so every optional field is coerced to
+    ``str`` and empty values are dropped.
+    """
+    data = inverter_device.device_data or {}
+    info: DeviceInfo = {
+        "identifiers": {(DOMAIN, inverter_device.inverter_id)},
+        "name": inverter_device.name,
+        "manufacturer": "ESS",
+    }
+    optional = {
+        "sw_version": inverter_device.firmware_version,
+        "model": data.get("pn"),
+        "serial_number": data.get("sn"),
+        "hw_version": data.get("devcode"),
+        "model_id": data.get("devaddr"),
+    }
+    for key, value in optional.items():
+        text = _as_str(value)
+        if text is not None:
+            info[key] = text
+    return info
 
 
 class InverterDevice:

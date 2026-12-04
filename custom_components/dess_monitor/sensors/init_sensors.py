@@ -19,9 +19,8 @@ _LOGGER = logging.getLogger(__name__)
 
 from custom_components.dess_monitor.api.helpers import safe_float, safe_int
 from custom_components.dess_monitor.api.resolvers.data_resolvers import *
-from custom_components.dess_monitor.const import DOMAIN
 from custom_components.dess_monitor.coordinators.coordinator import MainCoordinator
-from custom_components.dess_monitor.hub import InverterDevice
+from custom_components.dess_monitor.hub import InverterDevice, build_device_info
 
 
 class SensorBase(CoordinatorEntity, SensorEntity):
@@ -39,16 +38,7 @@ class SensorBase(CoordinatorEntity, SensorEntity):
 
     @property
     def device_info(self) -> DeviceInfo:
-        return {
-            "identifiers": {(DOMAIN, self._inverter_device.inverter_id)},
-            "name": self._inverter_device.name,
-            "sw_version": self._inverter_device.firmware_version,
-            "model": self._inverter_device.device_data['pn'],
-            "serial_number": self._inverter_device.device_data['sn'],
-            "hw_version": str(self._inverter_device.device_data['devcode']),
-            "model_id": str(self._inverter_device.device_data['devaddr']),
-            "manufacturer": 'ESS'
-        }
+        return build_device_info(self._inverter_device)
 
     @property
     def available(self) -> bool:
