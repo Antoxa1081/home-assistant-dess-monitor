@@ -53,10 +53,17 @@ class _FakeSession:
         self._response = response
         self._get_exc = get_exc
         self.get_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+        self.post_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         self.closed = False
 
     def get(self, *args: Any, **kwargs: Any) -> Any:
         self.get_calls.append((args, kwargs))
+        if self._get_exc is not None:
+            raise self._get_exc
+        return self._response
+
+    def post(self, *args: Any, **kwargs: Any) -> Any:
+        self.post_calls.append((args, kwargs))
         if self._get_exc is not None:
             raise self._get_exc
         return self._response
@@ -298,3 +305,46 @@ class TestSendUsesSemaphore:
             *[client.authenticated_request("a", token="t", secret="s") for _ in range(5)]
         )
         assert results == [1, 1, 1, 1, 1]
+
+
+class TestPprLogin:
+    async def test_posts_signed_json_and_returns_data(self) -> None:
+        data = {"token": "t", "secret": "s", "uid": 1, "usr": "bob"}
+        client, session = _client_with(_FakeResponse(json_value={"code": 0, "data": data}))
+        result = await client.ppr_login("bob", password_hash="ph")
+        assert result == data
+        (url,), kwargs = session.post_calls[0]
+        assert url.endswith("/ppr/web/dis/account/pub/authSource")
+        assert url.startswith("https://api.valueclouds.com/")
+        body = kwargs["json"]
+        assert body["usr"] == "bob" and body["company-key"] == client.company_key
+        assert len(body["salt"]) >= 13  # milliseconds
+        from custom_components.dess_monitor.sdk import signing
+        assert body["sign"] == signing.sign_ppr_login(body["salt"], "ph")
+        assert kwargs["headers"]["project"] == "DESS"
+        assert "Host" not in kwargs["headers"]
+
+    async def test_nonzero_code_raises_api_error(self) -> None:
+        client, _ = _client_with(
+            _FakeResponse(json_value={"code": 114045, "message": "Account not found"})
+        )
+        with pytest.raises(errors.ApiError) as exc:
+            await client.ppr_login("bob", password_hash="ph")
+        assert exc.value.code == 114045
+
+    async def test_missing_token_raises_api_error(self) -> None:
+        client, _ = _client_with(_FakeResponse(json_value={"code": 0, "data": {"uid": 1}}))
+        with pytest.raises(errors.ApiError):
+            await client.ppr_login("bob", password_hash="ph")
+
+    @pytest.mark.parametrize("response,get_exc", [
+        (_FakeResponse(status=502, reason="Bad Gateway"), None),
+        (_FakeResponse(json_exc=ValueError("html")), None),
+        (_FakeResponse(json_value=["not", "a", "dict"]), None),
+        (None, aiohttp.ClientConnectionError("boom")),
+        (None, TimeoutError()),
+    ])
+    async def test_transport_failures(self, response: Any, get_exc: Exception | None) -> None:
+        client, _ = _client_with(response, get_exc=get_exc)
+        with pytest.raises(errors.TransportError):
+            await client.ppr_login("bob", password_hash="ph")

@@ -53,3 +53,20 @@ def build_authenticated_payload(
         "token": token,
         **params,
     }
+
+
+def sign_ppr_login(salt_ms: str, password_hash: str) -> str:
+    """Signature for the PPR (ValueClouds) DESS login: ``sha1(salt + sha1(pwd) + "authSource")``."""
+    return hashlib.sha1(f"{salt_ms}{password_hash}authSource".encode()).hexdigest()
+
+
+def build_ppr_login_payload(username: str, password_hash: str, company_key: str) -> dict[str, object]:
+    """JSON body for ``POST /ppr/web/dis/account/pub/authSource`` (salt in milliseconds)."""
+    salt_ms = str(int(time.time() * 1000))
+    return {
+        "sign": sign_ppr_login(salt_ms, password_hash),
+        "salt": salt_ms,
+        "usr": username,
+        "source": 1,
+        "company-key": company_key,
+    }

@@ -17,6 +17,8 @@ _LOGGER = logging.getLogger(__name__)
 _QUERY_RE = re.compile(r"\?\S*")
 
 DEFAULT_BASE_HOST = "web.dessmonitor.com"
+# Login service the DESS web app switched to in Dec 2026 (ValueClouds PPR platform).
+DEFAULT_PPR_LOGIN_URL = "https://api.valueclouds.com/ppr/web/dis/account/pub/authSource"
 DEFAULT_COMPANY_KEY = "bnrl_frRFjEz8Mkn"
 DEFAULT_TIMEOUT = aiohttp.ClientTimeout(total=15, connect=10)
 DEFAULT_MAX_CONCURRENT = 10
@@ -53,8 +55,10 @@ class HttpClient:
         company_key: str = DEFAULT_COMPANY_KEY,
         max_concurrent: int = DEFAULT_MAX_CONCURRENT,
         timeout: aiohttp.ClientTimeout = DEFAULT_TIMEOUT,
+        ppr_login_url: str = DEFAULT_PPR_LOGIN_URL,
     ) -> None:
         self._base_host = base_host
+        self._ppr_login_url = ppr_login_url
         self._company_key = company_key
         self._timeout = timeout
         self._semaphore = asyncio.Semaphore(max_concurrent)
@@ -161,6 +165,61 @@ class HttpClient:
         if body["err"] != 0:
             raise errors.from_envelope(body["err"], body.get("desc", ""), action)
         return body["dat"]
+
+    async def ppr_login(self, username: str, *, password_hash: str) -> dict[str, Any]:
+        """Login through the PPR service the DESS web app uses since Dec 2026.
+
+        Returns the ``data`` object (``token``, ``secret``, ``uid``, ``usr``, ...).
+        Its token/secret pair signs the regular ``?action=`` requests exactly like
+        the legacy ``authSource`` pair. Accounts migrated to the new platform get
+        ``ERR_SIGN`` with a legacy-login token, so this login is tried first.
+        """
+        payload = signing.build_ppr_login_payload(username, password_hash, self._company_key)
+        headers = {
+            "Content-Type": "application/json",
+            "project": "DESS",
+            "i18n": "en_US",
+            "Referer": "https://www.dessmonitor.com/",
+            "User-Agent": self._headers["User-Agent"],
+        }
+        session = await self._get_session()
+        async with self._semaphore:
+            try:
+                async with session.post(
+                    self._ppr_login_url, json=payload, headers=headers, timeout=self._timeout,
+                ) as resp:
+                    if resp.status >= 400:
+                        raise errors.TransportError(
+                            f"HTTP {resp.status} {resp.reason or ''}".rstrip(),
+                            code=resp.status,
+                            action="pprAuthSource",
+                        )
+                    try:
+                        body = await resp.json(content_type=None)
+                    except ValueError as exc:
+                        raise errors.TransportError(
+                            f"Non-JSON response: {exc}", code=resp.status, action="pprAuthSource",
+                        ) from exc
+            except aiohttp.ClientError as exc:
+                raise errors.TransportError(
+                    f"HTTP transport failed: {exc}", action="pprAuthSource",
+                ) from exc
+            except TimeoutError as exc:
+                raise errors.TransportError(
+                    "HTTP request timed out", action="pprAuthSource",
+                ) from exc
+
+        if not isinstance(body, dict) or "code" not in body:
+            raise errors.TransportError(f"Malformed envelope: {body!r}", action="pprAuthSource")
+        data = body.get("data")
+        if body["code"] != 0 or not isinstance(data, dict) or not data.get("token") or not data.get("secret"):
+            message = body.get("message") or body.get("errorMessage") or "login failed"
+            raise errors.ApiError(
+                f"{message} (code={body['code']}, action=pprAuthSource)",
+                code=body["code"],
+                action="pprAuthSource",
+            )
+        return data
 
     async def authenticated_request(
         self,
