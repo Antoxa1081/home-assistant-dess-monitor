@@ -36,6 +36,8 @@ def _make_http(login_dat: dict[str, Any] | None = None) -> MagicMock:
     http = MagicMock()
     http.company_key = "COMPANY"
     http.public_request = AsyncMock(return_value=login_dat or _login_dat())
+    # Default: PPR login unavailable, so the legacy authSource path is exercised.
+    http.ppr_login = AsyncMock(side_effect=errors.ApiError("ppr down", code=-1))
     http.authenticated_request = AsyncMock(return_value={"ok": True})
     return http
 
@@ -210,6 +212,78 @@ class TestRequest:
         with pytest.raises(errors.RateLimitError):
             await sess.request("act")
         assert http.authenticated_request.await_count == 1
+
+
+class TestPprLogin:
+    async def test_ppr_login_preferred_over_legacy(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(session_mod.time, "time", lambda: 1000)
+        http = _make_http()
+        http.ppr_login = AsyncMock(
+            return_value={"token": "ptok", "secret": "psec", "uid": 7, "usr": "bob", "auth": "jwt"}
+        )
+        storage = InMemoryTokenStorage()
+        sess = Session(http, _creds(), storage=storage)
+
+        auth = await sess.get_auth()
+
+        http.ppr_login.assert_awaited_once_with("bob", password_hash="ph")
+        http.public_request.assert_not_awaited()
+        assert (auth.token, auth.secret, auth.uid) == ("ptok", "psec", "7")
+        assert auth.expire == session_mod._PPR_TOKEN_LIFETIME_SECONDS
+        assert await storage.load() == auth
+
+    async def test_falls_back_to_legacy_on_ppr_error(self) -> None:
+        http = _make_http()
+        sess = Session(http, _creds())
+        auth = await sess.get_auth()
+        http.ppr_login.assert_awaited_once()
+        http.public_request.assert_awaited_once()
+        assert auth.token == "tok"
+
+    async def test_falls_back_to_legacy_on_ppr_transport_error(self) -> None:
+        http = _make_http()
+        http.ppr_login = AsyncMock(side_effect=errors.TransportError("timeout"))
+        sess = Session(http, _creds())
+        assert (await sess.get_auth()).token == "tok"
+
+    async def test_legacy_error_surfaces_when_both_fail(self) -> None:
+        http = _make_http()
+        http.public_request = AsyncMock(side_effect=errors.ApiError("ERR_PASSWORD", code=258))
+        sess = Session(http, _creds())
+        with pytest.raises(errors.ApiError) as exc:
+            await sess.get_auth()
+        assert exc.value.code == 258
+
+
+class TestSignErrorRetry:
+    async def test_err_sign_on_old_token_relogs_and_retries(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # A legacy token persisted before the upgrade gets ERR_SIGN on a
+        # migrated account (#114); a fresh (PPR) login must replace it.
+        now = 1_000_000
+        monkeypatch.setattr(session_mod.time, "time", lambda: now)
+        storage = InMemoryTokenStorage()
+        await storage.save(Auth("old", "sec", 86400 * 7, "u", "bob", issued_at=now - 3600))
+        http = _make_http()
+        http.ppr_login = AsyncMock(return_value={"token": "new", "secret": "s2", "uid": "u"})
+        http.authenticated_request = AsyncMock(
+            side_effect=[errors.ApiError("ERR_SIGN", code=4), {"ok": 1}]
+        )
+        sess = Session(http, _creds(), storage=storage)
+
+        assert await sess.request("webQueryDeviceEs") == {"ok": 1}
+        assert http.ppr_login.await_count == 1
+        assert http.authenticated_request.call_args.kwargs["token"] == "new"
+
+    async def test_err_sign_on_fresh_token_not_retried(self) -> None:
+        http = _make_http()
+        http.authenticated_request = AsyncMock(side_effect=errors.ApiError("ERR_SIGN", code=4))
+        sess = Session(http, _creds())
+        with pytest.raises(errors.ApiError):
+            await sess.request("act")
+        assert http.authenticated_request.await_count == 1
+        assert http.public_request.await_count == 1
 
 
 class TestProperties:

@@ -14,6 +14,11 @@ from .storage import InMemoryTokenStorage, TokenStorage
 _LOGGER = logging.getLogger(__name__)
 
 _DEFAULT_REFRESH_MARGIN_SECONDS = 3600
+_PPR_TOKEN_LIFETIME_SECONDS = 86400
+# err=4 ERR_SIGN: a token from the legacy login on an account migrated to the
+# PPR platform (#114). A fresh login replaces it, so retry like err=10.
+_SIGN_ERROR_CODE = 4
+_SIGN_RETRY_MIN_TOKEN_AGE_SECONDS = 300
 
 
 class Session:
@@ -54,6 +59,36 @@ class Session:
         return int(time.time()) < (auth.issued_at + auth.expire - self._refresh_margin)
 
     async def _login(self) -> Auth:
+        """Log in via the PPR service first, falling back to legacy ``authSource``.
+
+        Since Dec 2026 the DESS web app logs in through the PPR (ValueClouds)
+        service; accounts migrated there get ``ERR_SIGN`` on every request signed
+        with a legacy-login token (#114). Its token works for non-migrated
+        accounts too, so it is always tried first. Any PPR failure falls back to
+        the legacy login, whose errors (wrong password, unknown user) are what
+        callers already handle.
+        """
+        try:
+            dat = await self._http.ppr_login(
+                self._credentials.username, password_hash=self._credentials.password_hash,
+            )
+            auth = Auth(
+                token=str(dat["token"]),
+                secret=str(dat["secret"]),
+                # The PPR login carries no expiry; refresh daily, and an
+                # earlier server-side expiry still triggers a re-login (err=10).
+                expire=int(dat.get("expire") or _PPR_TOKEN_LIFETIME_SECONDS),
+                uid=str(dat.get("uid", "")),
+                usr=str(dat.get("usr") or self._credentials.username),
+                issued_at=int(time.time()),
+            )
+        except errors.DessmonitorError as exc:
+            _LOGGER.debug("PPR login failed (%s) — falling back to legacy authSource", exc)
+            auth = await self._legacy_login()
+        await self._storage.save(auth)
+        return auth
+
+    async def _legacy_login(self) -> Auth:
         params = {
             "usr": self._credentials.username,
             "source": "1",
@@ -62,7 +97,7 @@ class Session:
         dat = await self._http.public_request(
             "authSource", params, password_hash=self._credentials.password_hash
         )
-        auth = Auth(
+        return Auth(
             token=dat["token"],
             secret=dat["secret"],
             expire=int(dat["expire"]),
@@ -70,8 +105,6 @@ class Session:
             usr=dat["usr"],
             issued_at=int(time.time()),
         )
-        await self._storage.save(auth)
-        return auth
 
     async def get_auth(
         self, *, force_refresh: bool = False, rejected_token: str | None = None,
@@ -125,8 +158,17 @@ class Session:
                 endpoint=endpoint,
                 raise_on_error=raise_on_error,
             )
-        except errors.AuthError:
-            _LOGGER.info("Auth token rejected (action=%s) — re-authenticating", action)
+        except errors.ApiError as exc:
+            if not isinstance(exc, errors.AuthError) and not (
+                exc.code == _SIGN_ERROR_CODE
+                # A token that is itself fresh won't be fixed by another login:
+                # don't hammer authSource (rate limit err=3/9) on a persistent ERR_SIGN.
+                and int(time.time()) - auth.issued_at > _SIGN_RETRY_MIN_TOKEN_AGE_SECONDS
+            ):
+                raise
+            _LOGGER.info(
+                "Auth token rejected (action=%s, err=%s) — re-authenticating", action, exc.code,
+            )
             auth = await self.get_auth(force_refresh=True, rejected_token=auth.token)
             return await self._http.authenticated_request(
                 action,
