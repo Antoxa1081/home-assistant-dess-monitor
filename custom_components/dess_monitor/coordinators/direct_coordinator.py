@@ -26,7 +26,7 @@ from custom_components.dess_monitor.const import (
     MAX_DIRECT_UPDATE_INTERVAL,
     MIN_DIRECT_UPDATE_INTERVAL,
 )
-from custom_components.dess_monitor.coordinators.coordinator import _clamp
+from custom_components.dess_monitor.coordinators.coordinator import SETUP_TIMEOUT, _clamp
 from custom_components.dess_monitor.device_cache import DeviceCache
 from custom_components.dess_monitor.sdk import (
     ApiError,
@@ -34,11 +34,12 @@ from custom_components.dess_monitor.sdk import (
     DessmonitorClient,
     TransportError,
 )
+from custom_components.dess_monitor.sdk.http import REQUEST_TIMEOUT_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
 
-# Upper bound for one sendCmdToDevice round-trip (SDK HTTP timeout is 15 s).
-_PER_COMMAND_BUDGET = 15
+# Upper bound for one sendCmdToDevice round-trip: the SDK HTTP timeout.
+_PER_COMMAND_BUDGET = REQUEST_TIMEOUT_SECONDS
 
 
 # Poll plans per protocol. Sensors read by *section name* (``qpigs``/``qpiri``/
@@ -137,7 +138,7 @@ class DirectCoordinator(DataUpdateCoordinator):
         self._binding = binding or default_binding
         self._protocol_name = protocol_name
         # Commands per device run sequentially, each bounded by the SDK's
-        # 15 s HTTP timeout; a flat 30 s budget cut the third command off
+        # SDK HTTP timeout; a flat 30 s budget cut the third command off
         # ("Finished fetching ... in 30.011 seconds", issue #90).
         commands = len(set(self._binding.sections.values())) or 1
         self._update_timeout = max(
@@ -151,7 +152,7 @@ class DirectCoordinator(DataUpdateCoordinator):
     async def _async_setup(self) -> None:
         if self.config_entry.options.get('direct_request_protocol', False) is not True:
             return
-        async with async_timeout.timeout(30):
+        async with async_timeout.timeout(SETUP_TIMEOUT):
             await self._client.session.get_auth()
             self.devices = await self.get_active_devices()
             _LOGGER.debug("direct coordinator setup devices count: %s", len(self.devices))

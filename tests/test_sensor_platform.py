@@ -48,8 +48,8 @@ class TestCreateStaticSensors:
         item = _make_item()
         coordinator = _make_coordinator({})
         sensors = create_static_sensors(item, coordinator)
-        # 37 sensor classes are listed in sensor.create_static_sensors.
-        assert len(sensors) == 37
+        # 38 sensor classes are listed in sensor.create_static_sensors.
+        assert len(sensors) == 38
         # Unique IDs are all distinct.
         uids = {s._attr_unique_id for s in sensors}
         assert len(uids) == len(sensors)

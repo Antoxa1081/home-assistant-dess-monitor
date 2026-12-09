@@ -267,6 +267,29 @@ class TestPv2Power:
         assert dr.resolve_pv2_power({}, device) == pytest.approx(400.0)
 
 
+class TestPv2Current:
+    def test_prefers_direct(self):
+        device = FakeDevice({"pv2_input_current": 4.2, "pv2_power": 1622.0, "pv2_voltage": 377.4})
+        assert dr.resolve_pv2_current({}, device) == 4.2
+
+    def test_derived_from_power_and_voltage(self):
+        # devcode 6416 history row (issue #103): 1622 W at 377.4 V.
+        device = FakeDevice({"pv2_power": 1622.0, "pv2_voltage": 377.4})
+        assert dr.resolve_pv2_current({}, device) == pytest.approx(4.3, abs=0.01)
+
+    def test_dark_string_reports_zero(self):
+        device = FakeDevice({"pv2_power": 0.0, "pv2_voltage": 0.4})
+        assert dr.resolve_pv2_current({}, device) == 0.0
+
+    def test_negative_power_clamped(self):
+        device = FakeDevice({"pv2_power": -5.0, "pv2_voltage": 300.0})
+        assert dr.resolve_pv2_current({}, device) == 0.0
+
+    @pytest.mark.parametrize("values", [{}, {"pv2_power": 100.0}, {"pv2_voltage": 300.0}])
+    def test_none_without_power_or_voltage(self, values):
+        assert dr.resolve_pv2_current({}, FakeDevice(values)) is None
+
+
 class TestWsLastFrameAt:
     def test_returns_utc_datetime(self):
         device = FakeDevice()

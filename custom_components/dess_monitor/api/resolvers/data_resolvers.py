@@ -301,6 +301,25 @@ def resolve_pv2_voltage(data, inverter_device):
     return _resolve(inverter_device, "pv2_voltage", data)
 
 
+def resolve_pv2_current(data, inverter_device):
+    """Direct PV2 current if exposed; otherwise ``PV2 power / PV2 voltage``.
+
+    No DESS response for devcode 6416 carries PV2 current (issue #103), only
+    PV2 power and voltage, so it is derived. Below 1 V the string is dark and
+    the ratio is meaningless: report 0.
+    """
+    direct = _resolve(inverter_device, "pv2_input_current", data)
+    if direct is not None:
+        return direct
+    power = _resolve(inverter_device, "pv2_power", data)
+    voltage = _resolve(inverter_device, "pv2_voltage", data)
+    if not isinstance(power, int | float) or not isinstance(voltage, int | float):
+        return None
+    if voltage < 1:
+        return 0.0
+    return round(max(power, 0.0) / voltage, 2)
+
+
 def resolve_grid_input_voltage(data, inverter_device):
     return _resolve(inverter_device, "grid_input_voltage", data)
 

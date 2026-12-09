@@ -20,6 +20,7 @@ from custom_components.dess_monitor.coordinators.direct_coordinator import (
 )
 from custom_components.dess_monitor.device_cache import DeviceCache
 from custom_components.dess_monitor.sdk import ApiError, AuthError, TransportError
+from custom_components.dess_monitor.sdk.http import REQUEST_TIMEOUT_SECONDS
 
 
 def _device(pn="PN1", sn="SN1", devcode=2376, devaddr=1, status=0, uid="u1"):
@@ -388,7 +389,7 @@ class TestUpdateTimeoutBudget:
         coord, *_ = _make_coordinator(
             hass, options={"direct_request_protocol": True}, service=FakeService(),
         )
-        assert coord._update_timeout >= 15 * 3
+        assert coord._update_timeout >= REQUEST_TIMEOUT_SECONDS * 3
 
     async def test_pi18_shares_one_command_for_two_sections(self, hass):
         coord, *_ = _make_coordinator(
@@ -396,4 +397,4 @@ class TestUpdateTimeoutBudget:
             options={"direct_request_protocol": True, "direct_protocol": "pi18"},
             service=FakeService(),
         )
-        assert coord._update_timeout == max(coord._interval_seconds, 15 * 2 + 5)
+        assert coord._update_timeout == max(coord._interval_seconds, REQUEST_TIMEOUT_SECONDS * 2 + 5)
