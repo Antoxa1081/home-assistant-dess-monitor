@@ -29,6 +29,10 @@ from .storage import MappingStorage
 
 _LOGGER = logging.getLogger(__name__)
 
+# Polled blocks that lag the live ones, searched last in this order: the
+# hourly ``pars`` snapshot, then the newest one-day-history row (~5 min old,
+# only for devcodes without PV2 in live data — issues #46, #103).
+_CACHED_BLOCKS = ("pars", "history_row")
 _SNAPSHOT_SCHEMA = 2  # bump invalidates v1 pins (issue #88: pars-block stale binding)
 
 
@@ -274,12 +278,13 @@ class MappingDiscovery:
         ws = data.get("ws_data")
         if isinstance(ws, dict) and ws:
             yield ws
-        live = {k: v for k, v in data.items() if k not in ("ws_data", "pars")}
+        live = {k: v for k, v in data.items() if k not in ("ws_data", *_CACHED_BLOCKS)}
         if live:
             yield live
-        cached = data.get("pars")
-        if isinstance(cached, dict) and cached:
-            yield cached
+        for key in _CACHED_BLOCKS:
+            cached = data.get(key)
+            if isinstance(cached, dict) and cached:
+                yield cached
 
     @staticmethod
     def _search_haystack(

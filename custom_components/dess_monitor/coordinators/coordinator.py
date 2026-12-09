@@ -13,12 +13,16 @@ from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
 )
+from homeassistant.util import dt as dt_util
 
 from custom_components.dess_monitor.api.helpers import get_inverter_output_priority
+from custom_components.dess_monitor.api.history import history_row_block
 from custom_components.dess_monitor.const import (
     CONF_MAIN_UPDATE_INTERVAL,
+    DEFAULT_HISTORY_ROW_REFRESH_INTERVAL,
     DEFAULT_MAIN_UPDATE_INTERVAL,
     DEFAULT_PARS_REFRESH_INTERVAL,
+    HISTORY_ROW_DEVCODES,
     MAX_MAIN_UPDATE_INTERVAL,
     MIN_MAIN_UPDATE_INTERVAL,
     STALE_LIVE_DATA_MAX_SECONDS,
@@ -59,6 +63,9 @@ async def safe_call(coro: Coroutine[Any, Any, T] | Awaitable[T], default: T | No
     except Exception:
         _LOGGER.exception("Error while awaiting %s", coro)
         return default
+
+
+_ERR_NO_RECORD = 12
 
 
 def _action_of(err: BaseException) -> str:
@@ -103,6 +110,10 @@ class MainCoordinator(DataUpdateCoordinator):
         self._stale_live_seconds = STALE_LIVE_DATA_MAX_SECONDS
         self._pars_cache: dict[str, dict[str, Any]] = {}
         self._pars_fetched_at: dict[str, float] = {}
+        self._history_refresh_seconds = DEFAULT_HISTORY_ROW_REFRESH_INTERVAL
+        self._history_cache: dict[str, dict[str, Any]] = {}
+        self._history_fetched_at: dict[str, float] = {}
+        self._history_ok_at: dict[str, float] = {}
         self._last_device_data: dict[str, dict[str, Any]] = {}
         self._last_live_fetch_at: dict[str, dict[str, float]] = {}
 
@@ -156,6 +167,56 @@ class MainCoordinator(DataUpdateCoordinator):
             return cached
         return {}
 
+    async def _get_history_row_cached(
+        self, pn: str, identity: DeviceIdentity, device: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Newest one-day-history row for devcodes whose live data lacks PV2.
+
+        Fetched at most every ``_history_refresh_seconds`` (the history itself
+        has ~5 min resolution). An empty or failed fetch keeps the previous row
+        for up to ``_stale_live_seconds`` and still waits a full interval
+        before the next attempt, so a struggling cloud isn't hit every tick.
+        """
+        try:
+            devcode = int(device.get('devcode') or 0)
+        except (TypeError, ValueError):
+            return {}
+        if devcode not in HISTORY_ROW_DEVCODES:
+            return {}
+        now = monotonic()
+        cached = self._history_cache.get(pn)
+        if (
+            pn in self._history_fetched_at
+            and (now - self._history_fetched_at[pn]) < self._history_refresh_seconds
+        ):
+            return cached or {}
+        self._history_fetched_at[pn] = now
+        # The history is indexed by the plant's calendar date; HA's local
+        # date matches it for a home installation.
+        date = dt_util.now().strftime('%Y-%m-%d')
+        dat = await safe_call(self._fetch_history_row(identity, date), default=None)
+        block = history_row_block(dat)
+        if block is not None:
+            self._history_cache[pn] = block
+            self._history_ok_at[pn] = now
+            return block
+        if cached is not None and (now - self._history_ok_at.get(pn, 0.0)) <= self._stale_live_seconds:
+            return cached
+        self._history_cache.pop(pn, None)
+        return {}
+
+    async def _fetch_history_row(self, identity: DeviceIdentity, date: str) -> Any:
+        """``ERR_NO_RECORD`` (err=12) is routine here — offline device, or the
+        first minutes after the plant's midnight — so it is not worth the
+        WARNING :func:`safe_call` logs for real cloud errors."""
+        try:
+            return await self._client.devices.historical_data(identity, date, page=0, pagesize=1)
+        except ApiError as err:
+            if err.code != _ERR_NO_RECORD:
+                raise
+            _LOGGER.debug("No history rows for %s on %s", identity.pn, date)
+            return None
+
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         try:
             async with async_timeout.timeout(self._update_timeout):
@@ -169,6 +230,7 @@ class MainCoordinator(DataUpdateCoordinator):
                     last_data = await safe_call(self._client.devices.last_data(identity), default={})
                     energy_flow = await safe_call(self._client.devices.energy_flow(identity), default={})
                     pars = await self._get_pars_cached(pn, identity)
+                    history_row = await self._get_history_row_cached(pn, identity, device)
                     ctrl_fields = await safe_call(
                         self._device_cache.async_get_ctrl_fields(
                             pn, lambda: self._client.control.get_fields(identity)
@@ -206,6 +268,7 @@ class MainCoordinator(DataUpdateCoordinator):
                         'last_data': last_data,
                         'energy_flow': energy_flow,
                         'pars': pars,
+                        'history_row': history_row,
                         'device': device,
                         'ctrl_fields': ctrl_fields.get('field', []),
                         'device_extra': {

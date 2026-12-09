@@ -288,6 +288,89 @@ class TestGetParsCached:
 # _async_update_data
 # --------------------------------------------------------------------------- #
 
+# _get_history_row_cached (devcode 6416: PV2 only in the one-day history)
+# --------------------------------------------------------------------------- #
+
+_HISTORY_DAT = {
+    "title": [
+        {"title": "id"}, {"title": "Timestamp"},
+        {"title": "PV2 input voltage", "unit": "V"}, {"title": "PV2 input power", "unit": "W"},
+    ],
+    "row": [{"field": ["x", "2026-05-11 14:40:31", "377.4", "1622"]}],
+}
+
+
+class TestGetHistoryRowCached:
+    def _setup(self, hass, *, devcode=6416, result=_HISTORY_DAT):
+        coord, _, client, _ = _make_coordinator(hass)
+        client.devices.historical_data = AsyncMock(return_value=result)
+        device = _device(devcode=devcode)
+        return coord, client, device, coord_mod.DeviceIdentity.from_dict(device)
+
+    async def test_other_devcodes_never_fetch(self, hass):
+        coord, client, device, identity = self._setup(hass, devcode=2376)
+        assert await coord._get_history_row_cached("PN1", identity, device) == {}
+        client.devices.historical_data.assert_not_called()
+
+    async def test_fetches_newest_row_for_6416(self, hass):
+        coord, client, device, identity = self._setup(hass)
+        block = await coord._get_history_row_cached("PN1", identity, device)
+        assert {p["par"]: p["val"] for p in block["parameter"]} == {
+            "PV2 input voltage": "377.4", "PV2 input power": "1622",
+        }
+        args, kwargs = client.devices.historical_data.call_args
+        assert args[0] is identity
+        assert len(args[1]) == 10  # YYYY-MM-DD
+        assert kwargs == {"page": 0, "pagesize": 1}
+
+    async def test_within_refresh_window_uses_cache(self, hass):
+        coord, client, device, identity = self._setup(hass)
+        first = await coord._get_history_row_cached("PN1", identity, device)
+        assert await coord._get_history_row_cached("PN1", identity, device) == first
+        assert client.devices.historical_data.call_count == 1
+
+    async def test_failed_refetch_keeps_recent_row(self, hass, monkeypatch):
+        coord, client, device, identity = self._setup(hass)
+        clock = [1000.0]
+        monkeypatch.setattr(coord_mod, "monotonic", lambda: clock[0])
+        first = await coord._get_history_row_cached("PN1", identity, device)
+        client.devices.historical_data = AsyncMock(return_value={"title": [], "row": []})
+        clock[0] += coord._history_refresh_seconds + 1
+        assert await coord._get_history_row_cached("PN1", identity, device) == first
+        assert client.devices.historical_data.call_count == 1
+
+    async def test_row_dropped_after_stale_window(self, hass, monkeypatch):
+        coord, client, device, identity = self._setup(hass)
+        clock = [1000.0]
+        monkeypatch.setattr(coord_mod, "monotonic", lambda: clock[0])
+        await coord._get_history_row_cached("PN1", identity, device)
+        client.devices.historical_data = AsyncMock(side_effect=ApiError("boom", code=1))
+        clock[0] += coord._stale_live_seconds + 1
+        assert await coord._get_history_row_cached("PN1", identity, device) == {}
+
+    async def test_failure_without_cache_waits_full_interval(self, hass, monkeypatch):
+        coord, client, device, identity = self._setup(hass, result=None)
+        clock = [1000.0]
+        monkeypatch.setattr(coord_mod, "monotonic", lambda: clock[0])
+        assert await coord._get_history_row_cached("PN1", identity, device) == {}
+        clock[0] += 30
+        assert await coord._get_history_row_cached("PN1", identity, device) == {}
+        assert client.devices.historical_data.call_count == 1
+
+    async def test_no_record_is_quiet(self, hass, caplog):
+        coord, client, device, identity = self._setup(hass)
+        client.devices.historical_data = AsyncMock(
+            side_effect=ApiError("ERR_NO_RECORD", code=12, action="queryDeviceDataOneDayPaging")
+        )
+        assert await coord._get_history_row_cached("PN1", identity, device) == {}
+        assert not [r for r in caplog.records if r.levelname == "WARNING"]
+
+    async def test_bad_devcode_ignored(self, hass):
+        coord, client, device, identity = self._setup(hass)
+        device = {**device, "devcode": "n/a"}
+        assert await coord._get_history_row_cached("PN1", identity, device) == {}
+
+
 class TestAsyncUpdateData:
     async def test_happy_path_shape(self, hass):
         coord, _, client, _ = _make_coordinator(hass)
@@ -295,12 +378,13 @@ class TestAsyncUpdateData:
         assert set(data.keys()) == {"PN1"}
         entry = data["PN1"]
         assert set(entry.keys()) == {
-            "last_data", "energy_flow", "pars", "device",
+            "last_data", "energy_flow", "pars", "history_row", "device",
             "ctrl_fields", "device_extra",
         }
         assert entry["last_data"] == {"ld": 1}
         assert entry["energy_flow"] == {"ef": 1}
         assert entry["pars"] == {"pars": 1}
+        assert entry["history_row"] == {}  # devcode 2376: no history polling
         assert entry["device"]["pn"] == "PN1"
         assert entry["ctrl_fields"] == [{"id": "x"}]
         # devcode 2376 -> output priority resolver returns None without a call.

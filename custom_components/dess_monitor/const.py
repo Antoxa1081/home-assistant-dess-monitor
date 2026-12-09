@@ -37,6 +37,12 @@ DEFAULT_PARS_REFRESH_INTERVAL = 3600
 # empty. Keeps sensors steady through brief cloud blips without showing
 # yesterday's power as current after a real outage.
 STALE_LIVE_DATA_MAX_SECONDS = 15 * 60
+# Devcodes whose live responses never carry PV2 although the one-day history
+# (``queryDeviceDataOneDayPaging``) does — issues #46, #103. For these the
+# coordinator reads the newest history row as an extra, lower-priority source.
+HISTORY_ROW_DEVCODES = frozenset({6416})
+# The history has one row per ~5 min; polling faster only adds cloud load.
+DEFAULT_HISTORY_ROW_REFRESH_INTERVAL = 300
 
 MIN_MAIN_UPDATE_INTERVAL = 30
 MAX_MAIN_UPDATE_INTERVAL = 900

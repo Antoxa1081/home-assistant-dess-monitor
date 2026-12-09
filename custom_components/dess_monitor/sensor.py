@@ -70,6 +70,7 @@ def create_static_sensors(item, coordinator):
         PV2EnergySensor,
         PVVoltageSensor,
         PV2VoltageSensor,
+        PV2CurrentSensor,
 
         # Battery sensors
         BatteryVoltageSensor,

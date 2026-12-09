@@ -137,6 +137,12 @@ class PV2VoltageSensor(ValueResolvingSensor):
                          SensorDeviceClass.VOLTAGE, UnitOfElectricPotential.VOLT)
 
 
+class PV2CurrentSensor(ValueResolvingSensor):
+    def __init__(self, inverter_device, coordinator):
+        super().__init__(inverter_device, coordinator, "PV2 Current", "pv2_current", resolve_pv2_current,
+                         SensorDeviceClass.CURRENT, UnitOfElectricCurrent.AMPERE, 2)
+
+
 class GridInputVoltageSensor(ValueResolvingSensor):
     def __init__(self, inverter_device, coordinator):
         super().__init__(inverter_device, coordinator, "Grid In Voltage", "grid_in_voltage", resolve_grid_input_voltage,

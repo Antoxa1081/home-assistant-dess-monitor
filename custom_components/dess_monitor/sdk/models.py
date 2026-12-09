@@ -219,4 +219,7 @@ class HistoricalDataResponse(TypedDict, total=False):
     page: int
     pagesize: int
     total: int
-    rows: list[dict[str, Any]]
+    #: Column headers: ``{"title": ..., "unit": ...}``; ``row[i].field`` is positional.
+    title: list[dict[str, Any]]
+    #: Newest first: ``{"realtime": ..., "field": [id, timestamp, ...]}``.
+    row: list[dict[str, Any]]
