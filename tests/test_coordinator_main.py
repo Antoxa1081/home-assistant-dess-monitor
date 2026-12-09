@@ -188,6 +188,16 @@ class TestInterval:
         coord, *_ = _make_coordinator(hass, options={"main_update_interval": "x"})
         assert coord.update_interval.total_seconds() == 30
 
+    def test_update_timeout_fits_two_timed_out_live_calls(self, hass):
+        # last_data and energy_flow run back to back per device (#117).
+        from custom_components.dess_monitor.sdk.http import REQUEST_TIMEOUT_SECONDS
+        coord, *_ = _make_coordinator(hass)
+        assert coord._update_timeout >= 2 * REQUEST_TIMEOUT_SECONDS
+
+    def test_update_timeout_follows_long_interval(self, hass):
+        coord, *_ = _make_coordinator(hass, options={"main_update_interval": 600})
+        assert coord._update_timeout == 600
+
 
 # --------------------------------------------------------------------------- #
 # get_active_devices

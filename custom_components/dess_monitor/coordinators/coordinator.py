@@ -35,10 +35,17 @@ from custom_components.dess_monitor.sdk import (
     DeviceIdentity,
     TransportError,
 )
+from custom_components.dess_monitor.sdk.http import REQUEST_TIMEOUT_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+# Per-device live calls (last_data, energy_flow) run one after another, each
+# bounded by the SDK request timeout; leave room for both to time out.
+UPDATE_TIMEOUT_FLOOR = 2 * REQUEST_TIMEOUT_SECONDS + 5
+# Setup = login (PPR, then legacy fallback) + device list.
+SETUP_TIMEOUT = 3 * REQUEST_TIMEOUT_SECONDS
 
 
 async def safe_call(coro: Coroutine[Any, Any, T] | Awaitable[T], default: T | None = None) -> T | None:
@@ -103,7 +110,7 @@ class MainCoordinator(DataUpdateCoordinator):
             update_interval=timedelta(seconds=interval_seconds),
             always_update=False,
         )
-        self._update_timeout = max(interval_seconds, 30)
+        self._update_timeout = max(interval_seconds, UPDATE_TIMEOUT_FLOOR)
         self._client = client
         self._device_cache = device_cache
         self._pars_refresh_seconds = DEFAULT_PARS_REFRESH_INTERVAL
@@ -126,7 +133,7 @@ class MainCoordinator(DataUpdateCoordinator):
         return self._device_cache
 
     async def _async_setup(self) -> None:
-        async with async_timeout.timeout(30):
+        async with async_timeout.timeout(SETUP_TIMEOUT):
             await self._client.session.get_auth()
             self.devices = await self.get_active_devices()
             _LOGGER.debug("coordinator setup devices count: %s", len(self.devices))
