@@ -20,10 +20,11 @@ DEFAULT_BASE_HOST = "web.dessmonitor.com"
 # Login service the DESS web app switched to in Dec 2026 (ValueClouds PPR platform).
 DEFAULT_PPR_LOGIN_URL = "https://api.valueclouds.com/ppr/web/dis/account/pub/authSource"
 DEFAULT_COMPANY_KEY = "bnrl_frRFjEz8Mkn"
-# The cloud is served from Hong Kong; from some regions TCP+TLS setup alone
-# needs several retransmits, and a 10 s connect cap failed most polls (#117).
-REQUEST_TIMEOUT_SECONDS = 30
-DEFAULT_TIMEOUT = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_SECONDS, connect=20)
+# The cloud is served from Hong Kong; on lossy routes SYNs get lost and Linux
+# retransmits them at 1, 3, 7, 15 and 31 s. 35 s to connect still catches the
+# 31 s retransmit (#117); 45 s in total leaves time for TLS and the response.
+REQUEST_TIMEOUT_SECONDS = 45
+DEFAULT_TIMEOUT = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_SECONDS, connect=35)
 DEFAULT_MAX_CONCURRENT = 10
 
 def _default_headers(host: str) -> dict[str, str]:

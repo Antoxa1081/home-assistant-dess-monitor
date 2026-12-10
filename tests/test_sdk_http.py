@@ -151,8 +151,8 @@ class TestPublicRequest:
         client, session = _client_with(resp)
         await client.public_request("authSource", {"usr": "bob"}, password_hash="ph")
         (_args, kwargs) = session.get_calls[0]
-        assert kwargs["timeout"].total == 30
-        assert kwargs["timeout"].connect == 20
+        assert kwargs["timeout"].total == 45
+        assert kwargs["timeout"].connect == 35
 
     async def test_signs_and_targets_public_endpoint(self) -> None:
         resp = _FakeResponse(json_value={"err": 0, "dat": {}})

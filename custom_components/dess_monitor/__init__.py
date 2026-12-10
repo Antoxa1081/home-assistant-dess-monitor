@@ -5,7 +5,6 @@ import asyncio
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from custom_components.dess_monitor.auth_store import HomeAssistantTokenStorage
 from custom_components.dess_monitor.const import (
@@ -17,6 +16,7 @@ from custom_components.dess_monitor.const import (
 from custom_components.dess_monitor.coordinators.coordinator import MainCoordinator
 from custom_components.dess_monitor.coordinators.direct_coordinator import DirectCoordinator
 from custom_components.dess_monitor.device_cache import DeviceCache
+from custom_components.dess_monitor.http_session import async_create_cloud_session
 from custom_components.dess_monitor.mapping import MappingDiscovery
 from custom_components.dess_monitor.mapping_store import HomeAssistantMappingStorage
 from custom_components.dess_monitor.sdk import Credentials, DessmonitorClient
@@ -35,12 +35,15 @@ type HubConfigEntry = ConfigEntry[hub.Hub]
 async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
     await _migrate_data_to_options(hass, entry)
     username = entry.data["username"]
+    http_session = async_create_cloud_session(hass)
+    # Registered first so a failed setup (ConfigEntryNotReady) closes it too.
+    entry.async_on_unload(http_session.close)
     client = DessmonitorClient(
         credentials=Credentials(
             username=username,
             password_hash=entry.data["password_hash"],
         ),
-        http_session=async_get_clientsession(hass),
+        http_session=http_session,
         storage=HomeAssistantTokenStorage(hass, entry.entry_id, username),
     )
     device_cache = DeviceCache(hass, entry.entry_id)
