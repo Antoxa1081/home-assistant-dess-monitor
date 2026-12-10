@@ -162,15 +162,19 @@ class TestAsyncSetupEntry:
         with patch(
             "custom_components.dess_monitor.DessmonitorClient",
             return_value=fake_client,
-        ):
+        ) as client_cls:
             assert await hass.config_entries.async_setup(entry.entry_id)
             await hass.async_block_till_done()
             assert entry.state is ConfigEntryState.LOADED
+            # The client gets the integration's own keep-alive session (#117).
+            http_session = client_cls.call_args.kwargs["http_session"]
+            assert not http_session.closed
 
             assert await hass.config_entries.async_unload(entry.entry_id)
             await hass.async_block_till_done()
 
         assert entry.state is ConfigEntryState.NOT_LOADED
+        assert http_session.closed
 
     async def test_setup_creates_output_priority_select(self, hass):
         entry = MockConfigEntry(
