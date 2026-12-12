@@ -12,10 +12,56 @@ from custom_components.dess_monitor.const import (
 from custom_components.dess_monitor.sensors.direct_sensor import DIRECT_SENSORS, generate_qpiri_sensors
 
 from . import HubConfigEntry
-from .sensors.dynamic_sensor import *
-from .sensors.dynamic_sensor import _is_supported_unit  # noqa: F401  (used in create_dynamic_sensors)
-from .sensors.energy_sensors import *
-from .sensors.init_sensors import *
+from .sensors.dynamic_sensor import (
+    DessSensorSource,
+    InverterDynamicSensor,
+    _is_supported_unit,
+)
+from .sensors.energy_sensors import (
+    BatteryInEnergySensor,
+    BatteryOutEnergySensor,
+    InverterInEnergySensor,
+    InverterOutEnergySensor,
+    PV2EnergySensor,
+    PVEnergySensor,
+)
+from .sensors.init_sensors import (
+    BatteryCapacitySensor,
+    BatteryChargePowerSensor,
+    BatteryChargeSensor,
+    BatteryDischargePowerSensor,
+    BatteryDischargeSensor,
+    BatteryPowerSensor,
+    BatteryVoltageSensor,
+    GridInputFrequencySensor,
+    GridInputPowerSensor,
+    GridInputVoltageSensor,
+    InverterChargePrioritySensor,
+    InverterComebackBatteryVoltageSensor,
+    InverterComebackUtilityVoltageSensor,
+    InverterConfigBTCutoffSensor,
+    InverterConfigBTTotalChargeSensor,
+    InverterConfigBTUtilityChargeSensor,
+    InverterDCTemperatureSensor,
+    InverterInvTemperatureSensor,
+    InverterLastSampleTimeSensor,
+    InverterLoadSensor,
+    InverterMainsStatusSensor,
+    InverterNominalOutPowerSensor,
+    InverterOutputPowerSensor,
+    InverterOutputPrioritySensor,
+    InverterOutputVoltageSensor,
+    InverterRatedBatteryVoltageSensor,
+    InverterStatusSensor,
+    InverterWebSocketLastFrameSensor,
+    PV2CurrentSensor,
+    PV2PowerSensor,
+    PV2VoltageSensor,
+    PVPowerSensor,
+    PVPowerTotalSensor,
+    PVVoltageSensor,
+    VirtualBatterySocSensor,
+)
 
 
 async def async_setup_entry(

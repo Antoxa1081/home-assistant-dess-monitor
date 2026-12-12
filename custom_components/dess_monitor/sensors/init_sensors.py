@@ -15,12 +15,45 @@ from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-_LOGGER = logging.getLogger(__name__)
-
 from custom_components.dess_monitor.api.helpers import safe_float, safe_int
-from custom_components.dess_monitor.api.resolvers.data_resolvers import *
+from custom_components.dess_monitor.api.resolvers.data_resolvers import (
+    resolve_active_load_percentage,
+    resolve_active_load_power,
+    resolve_battery_capacity,
+    resolve_battery_charging_current,
+    resolve_battery_charging_power,
+    resolve_battery_discharge_current,
+    resolve_battery_discharge_power,
+    resolve_battery_power,
+    resolve_battery_voltage,
+    resolve_bt_comeback_battery_voltage,
+    resolve_bt_comeback_utility_voltage,
+    resolve_bt_cutoff_voltage,
+    resolve_bt_total_charge_current,
+    resolve_bt_utility_charge,
+    resolve_charge_priority,
+    resolve_dc_module_temperature,
+    resolve_grid_frequency,
+    resolve_grid_in_power,
+    resolve_grid_input_voltage,
+    resolve_grid_output_voltage,
+    resolve_inv_temperature,
+    resolve_last_sample_time,
+    resolve_mains_status,
+    resolve_output_priority,
+    resolve_pv2_current,
+    resolve_pv2_power,
+    resolve_pv2_voltage,
+    resolve_pv_power,
+    resolve_pv_voltage,
+    resolve_sy_nominal_out_power,
+    resolve_sy_rated_battery_voltage,
+    resolve_ws_last_frame_at,
+)
 from custom_components.dess_monitor.coordinators.coordinator import MainCoordinator
 from custom_components.dess_monitor.hub import InverterDevice, build_device_info
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class SensorBase(CoordinatorEntity, SensorEntity):
